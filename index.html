@@ -29,10 +29,11 @@
     .hp-bar { width: 130px; height: 9px; background: #334155; border-radius: 99px; overflow: hidden; margin-top: 4px; }
     .hp-fill { height: 100%; background: linear-gradient(90deg, #ef4444, #22c55e); width: 100%; transition: width 0.12s; }
     .stage-title { font-weight: 900; color: #fbbf24; font-size: 12px; letter-spacing: 0.2px; }
+    #ui-lives { font-size: 13px; letter-spacing: 1px; margin-top: 3px; }
 
     /* Barre de Boss */
     #boss-hud {
-      position: fixed; top: 82px; left: 50%; transform: translateX(-50%);
+      position: fixed; top: 96px; left: 50%; transform: translateX(-50%);
       width: min(320px, 85vw); text-align: center;
       background: rgba(69, 10, 10, 0.9);
       border: 1px solid rgba(248, 113, 113, 0.65);
@@ -58,6 +59,16 @@
     #damage-flash {
       position: fixed; inset: 0; background: rgba(220, 38, 38, 0.44);
       pointer-events: none; opacity: 0; transition: opacity 0.12s; z-index: 8;
+    }
+
+    /* Message de résurrection */
+    #revive-banner {
+      position: fixed; top: 40%; left: 50%; transform: translate(-50%, -50%);
+      background: rgba(15, 23, 42, 0.92); border: 2px solid #f59e0b;
+      color: #fbbf24; font-size: 16px; font-weight: 900;
+      padding: 12px 22px; border-radius: 14px; text-align: center;
+      display: none; z-index: 25; pointer-events: none;
+      box-shadow: 0 8px 30px rgba(0,0,0,0.65);
     }
 
     /* Contrôles mobiles */
@@ -128,18 +139,9 @@
 
     /* Emplacement pub Adsterra */
     .ad-slot {
-      width: 100%;
-      max-width: 440px;
-      min-height: 60px;
-      margin: 4px auto 12px;
-      padding: 6px;
-      background: rgba(255, 255, 255, 0.03);
-      border: 1px dashed rgba(255, 255, 255, 0.14);
-      border-radius: 12px;
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      overflow: hidden;
+      width: 100%; max-width: 440px; min-height: 60px; margin: 4px auto 12px; padding: 6px;
+      background: rgba(255, 255, 255, 0.03); border: 1px dashed rgba(255, 255, 255, 0.14);
+      border-radius: 12px; display: flex; justify-content: center; align-items: center; overflow: hidden;
     }
 
     #btn-start {
@@ -154,12 +156,14 @@
 
   <div id="damage-flash"></div>
   <div id="crosshair"></div>
+  <div id="revive-banner">⚡ RÉSURRECTION !</div>
 
   <div id="hud">
     <div class="hud-box">
       <div class="stage-title" id="ui-stage">MISSION 1 — Village de Savane</div>
       <div>💪 RAFIA — Santé</div>
       <div class="hp-bar"><div class="hp-fill" id="ui-hp"></div></div>
+      <div id="ui-lives">❤️❤️❤️❤️❤️</div>
     </div>
     <div class="hud-box" style="text-align:right;">
       <div>🎯 Bandits : <strong id="ui-enemies" style="color:#f87171;">0</strong></div>
@@ -205,7 +209,7 @@
   <div id="overlay">
     <h1>⚔️ RAFIA 3D</h1>
     <p id="ov-desc">
-      Choisis ta mission, améliore tes armes avec tes pièces, et libère les civils jusqu'au <strong>Chef des Gangsters de la Cité</strong>.
+      Tu disposes de <strong>5 vies</strong> pour sauver les civils et vaincre le <strong>Chef des Gangsters de la Cité</strong>.
     </p>
 
     <div class="panel">
@@ -265,57 +269,192 @@
       document.getElementById("cost-hp").textContent = getCost("hp") + " pièces (+25 PV max)";
     }
 
+    // === GÉNÉRATEUR DE TEXTURES PHOTO-RÉALISTES ===
+    function makeGroundTexture(baseHex, grainHex, cracksHex, isUrban = false) {
+      const c = document.createElement("canvas");
+      c.width = 512; c.height = 512;
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = baseHex; ctx.fillRect(0, 0, 512, 512);
+      for (let i = 0; i < 6500; i++) {
+        ctx.fillStyle = Math.random() > 0.5 ? grainHex : "rgba(0,0,0,0.14)";
+        const s = 1 + Math.random() * (isUrban ? 2.5 : 4.5);
+        ctx.fillRect(Math.random() * 512, Math.random() * 512, s, s);
+      }
+      ctx.strokeStyle = cracksHex; ctx.lineWidth = isUrban ? 1.5 : 2;
+      for (let i = 0; i < (isUrban ? 22 : 40); i++) {
+        ctx.beginPath();
+        let x = Math.random() * 512, y = Math.random() * 512;
+        ctx.moveTo(x, y);
+        for (let k = 0; k < 4; k++) { x += (Math.random() - 0.5) * 45; y += (Math.random() - 0.5) * 45; ctx.lineTo(x, y); }
+        ctx.stroke();
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(16, 16);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function makeWallTexture(baseHex, lineHex, isConcrete = false) {
+      const c = document.createElement("canvas");
+      c.width = 256; c.height = 256;
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = baseHex; ctx.fillRect(0, 0, 256, 256);
+      for (let i = 0; i < 1800; i++) {
+        ctx.fillStyle = Math.random() > 0.5 ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.12)";
+        ctx.fillRect(Math.random() * 256, Math.random() * 256, 3, 3);
+      }
+      ctx.strokeStyle = lineHex; ctx.lineWidth = 2;
+      const step = isConcrete ? 64 : 32;
+      for (let y = 0; y < 256; y += step) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(256, y); ctx.stroke();
+        const offset = (y / step) % 2 === 0 ? 0 : 32;
+        for (let x = offset; x < 256; x += 64) { ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + step); ctx.stroke(); }
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function makeSkyTexture(topHex, midHex, botHex) {
+      const c = document.createElement("canvas");
+      c.width = 512; c.height = 512;
+      const ctx = c.getContext("2d");
+      const grad = ctx.createLinearGradient(0, 0, 0, 512);
+      grad.addColorStop(0, topHex); grad.addColorStop(0.55, midHex); grad.addColorStop(1, botHex);
+      ctx.fillStyle = grad; ctx.fillRect(0, 0, 512, 512);
+      for (let i = 0; i < 18; i++) {
+        ctx.fillStyle = "rgba(255,255,255,0.08)";
+        ctx.beginPath();
+        ctx.ellipse(Math.random() * 512, 80 + Math.random() * 190, 40 + Math.random() * 70, 12 + Math.random() * 18, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
     // === CAMPAGNE : 8 MISSIONS ===
     const STAGES = [
-      { name: "MISSION 1 — Village de Savane", short: "1. Savane", sky: 0x87b8e8, fog: 0x87b8e8, ground: 0xb58b56, enemies: 4, civs: 2, boss: false, hpScale: 1.0, spdScale: 1.0 },
-      { name: "MISSION 2 — Vallée au Crépuscule", short: "2. Vallée", sky: 0xc26d42, fog: 0xa14f32, ground: 0x6e4f35, enemies: 6, civs: 3, boss: false, hpScale: 1.1, spdScale: 1.08 },
-      { name: "MISSION 3 — Marché Abandonné", short: "3. Marché", sky: 0xd99b52, fog: 0xb87b39, ground: 0x8c6d46, enemies: 7, civs: 3, boss: false, hpScale: 1.2, spdScale: 1.12 },
-      { name: "MISSION 4 — Pont de la Rivière", short: "4. Pont", sky: 0x64748b, fog: 0x475569, ground: 0x3b4958, enemies: 8, civs: 3, boss: false, hpScale: 1.3, spdScale: 1.18 },
-      { name: "MISSION 5 — Carrefour de la Cité", short: "5. Cité", sky: 0x334155, fog: 0x334155, ground: 0x3f4756, enemies: 9, civs: 4, boss: false, hpScale: 1.4, spdScale: 1.22 },
-      { name: "MISSION 6 — Entrepôt Nocturne", short: "6. Entrepôt", sky: 0x1e293b, fog: 0x0f172a, ground: 0x262f3d, enemies: 10, civs: 4, boss: false, hpScale: 1.5, spdScale: 1.28 },
-      { name: "MISSION 7 — Quartier Général", short: "7. QG", sky: 0x3b1212, fog: 0x240b0b, ground: 0x292020, enemies: 11, civs: 5, boss: false, hpScale: 1.65, spdScale: 1.32 },
-      { name: "FINAL — Chef des Gangsters", short: "8. BOSS", sky: 0x0f172a, fog: 0x090d16, ground: 0x1a1f2c, enemies: 7, civs: 5, boss: true, hpScale: 1.8, spdScale: 1.35 }
+      { name: "MISSION 1 — Village de Savane", short: "1. Savane", top: "#2b5c8f", mid: "#7ea8c9", bot: "#e2c391", fog: 0xd1b386, g1: "#9c7244", g2: "#7d572e", gc: "rgba(65,42,20,0.35)", urban: false, enemies: 4, civs: 2, boss: false, hpScale: 1.0, spdScale: 1.0 },
+      { name: "MISSION 2 — Vallée au Crépuscule", short: "2. Vallée", top: "#3b234a", mid: "#b05336", bot: "#e8925a", fog: 0x9c4b32, g1: "#6e4b30", g2: "#543721", gc: "rgba(40,22,12,0.4)", urban: false, enemies: 6, civs: 3, boss: false, hpScale: 1.1, spdScale: 1.08 },
+      { name: "MISSION 3 — Marché Abandonné", short: "3. Marché", top: "#4a647d", mid: "#9e8569", bot: "#d1b38a", fog: 0xb0936d, g1: "#7d6245", g2: "#614930", gc: "rgba(45,32,18,0.4)", urban: false, enemies: 7, civs: 3, boss: false, hpScale: 1.2, spdScale: 1.12 },
+      { name: "MISSION 4 — Pont de la Rivière", short: "4. Pont", top: "#1f2e3d", mid: "#4f6275", bot: "#8c9aa8", fog: 0x475569, g1: "#3c4650", g2: "#2e363e", gc: "rgba(20,25,30,0.45)", urban: true, enemies: 8, civs: 3, boss: false, hpScale: 1.3, spdScale: 1.18 },
+      { name: "MISSION 5 — Carrefour de la Cité", short: "5. Cité", top: "#141c26", mid: "#2e3b4e", bot: "#59687a", fog: 0x2b3645, g1: "#333942", g2: "#272c33", gc: "rgba(15,18,22,0.5)", urban: true, enemies: 9, civs: 4, boss: false, hpScale: 1.4, spdScale: 1.22 },
+      { name: "MISSION 6 — Entrepôt Nocturne", short: "6. Entrepôt", top: "#080d17", mid: "#172033", bot: "#2e3a52", fog: 0x111827, g1: "#252b36", g2: "#1b2029", gc: "rgba(10,12,16,0.55)", urban: true, enemies: 10, civs: 4, boss: false, hpScale: 1.5, spdScale: 1.28 },
+      { name: "MISSION 7 — Quartier Général", short: "7. QG", top: "#1f0808", mid: "#451414", bot: "#7a2a24", fog: 0x2b0d0d, g1: "#2e2424", g2: "#211919", gc: "rgba(15,8,8,0.55)", urban: true, enemies: 11, civs: 5, boss: false, hpScale: 1.65, spdScale: 1.32 },
+      { name: "FINAL — Chef des Gangsters", short: "8. BOSS", top: "#05070d", mid: "#151a26", bot: "#301919", fog: 0x0c0f17, g1: "#1d212b", g2: "#14171f", gc: "rgba(8,10,15,0.6)", urban: true, enemies: 7, civs: 5, boss: true, hpScale: 1.8, spdScale: 1.35 }
     ];
 
     let stageIndex = 0;
     function renderMissionGrid() {
-      const grid = document.getElementById("mission-grid");
-      grid.innerHTML = STAGES.map((s, i) => `
+      document.getElementById("mission-grid").innerHTML = STAGES.map((s, i) => `
         <button class="m-btn ${i === stageIndex ? 'active' : ''} ${s.boss ? 'boss' : ''}" onclick="selectStage(${i})">
           ${s.short}
         </button>
       `).join("");
     }
-    function selectStage(i) {
-      stageIndex = i;
-      renderMissionGrid();
-    }
+    function selectStage(i) { stageIndex = i; renderMissionGrid(); }
     renderMissionGrid();
     updateShopUI();
 
-    // === SONS RÉALISTES ===
+    // === MOTEUR AUDIO RÉALISTE (Flèches, Fusil, Machette, Cris) ===
     const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    function createNoiseBuffer(duration = 0.25) {
+      const len = Math.floor(audioCtx.sampleRate * duration);
+      const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      return buf;
+    }
+
     function playSound(type) {
       if (audioCtx.state === "suspended") audioCtx.resume();
       const now = audioCtx.currentTime;
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.connect(gain); gain.connect(audioCtx.destination);
+
       if (type === "gun") {
-        osc.type = "sawtooth"; osc.frequency.setValueAtTime(160, now); osc.frequency.exponentialRampToValueAtTime(35, now + 0.14);
-        gain.gain.setValueAtTime(0.28, now); gain.gain.exponentialRampToValueAtTime(0.01, now + 0.16);
-        osc.start(now); osc.stop(now + 0.16);
-      } else if (type === "bow") {
-        osc.type = "triangle"; osc.frequency.setValueAtTime(420, now); osc.frequency.exponentialRampToValueAtTime(110, now + 0.12);
-        gain.gain.setValueAtTime(0.18, now); gain.gain.exponentialRampToValueAtTime(0.01, now + 0.13);
+        // Détonation réaliste (bruit blanc filtré + punch grave)
+        const noise = audioCtx.createBufferSource();
+        noise.buffer = createNoiseBuffer(0.22);
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = "lowpass"; filter.frequency.setValueAtTime(1800, now); filter.frequency.exponentialRampToValueAtTime(180, now + 0.18);
+        const nGain = audioCtx.createGain();
+        nGain.gain.setValueAtTime(0.45, now); nGain.gain.exponentialRampToValueAtTime(0.01, now + 0.2);
+        noise.connect(filter); filter.connect(nGain); nGain.connect(audioCtx.destination);
+        noise.start(now);
+
+        const osc = audioCtx.createOscillator();
+        const oGain = audioCtx.createGain();
+        osc.type = "sine"; osc.frequency.setValueAtTime(150, now); osc.frequency.exponentialRampToValueAtTime(32, now + 0.12);
+        oGain.gain.setValueAtTime(0.4, now); oGain.gain.exponentialRampToValueAtTime(0.01, now + 0.13);
+        osc.connect(oGain); oGain.connect(audioCtx.destination);
         osc.start(now); osc.stop(now + 0.13);
+      } else if (type === "bow") {
+        // Sifflement de flèche + corde d'arc
+        const noise = audioCtx.createBufferSource();
+        noise.buffer = createNoiseBuffer(0.18);
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = "bandpass"; filter.frequency.setValueAtTime(1400, now); filter.frequency.exponentialRampToValueAtTime(3200, now + 0.14);
+        filter.Q.value = 3;
+        const nGain = audioCtx.createGain();
+        nGain.gain.setValueAtTime(0.22, now); nGain.gain.exponentialRampToValueAtTime(0.01, now + 0.16);
+        noise.connect(filter); filter.connect(nGain); nGain.connect(audioCtx.destination);
+        noise.start(now);
+
+        const twang = audioCtx.createOscillator();
+        const tGain = audioCtx.createGain();
+        twang.type = "triangle"; twang.frequency.setValueAtTime(240, now); twang.frequency.exponentialRampToValueAtTime(95, now + 0.1);
+        tGain.gain.setValueAtTime(0.22, now); tGain.gain.exponentialRampToValueAtTime(0.01, now + 0.11);
+        twang.connect(tGain); tGain.connect(audioCtx.destination);
+        twang.start(now); twang.stop(now + 0.11);
       } else if (type === "machete") {
-        osc.type = "square"; osc.frequency.setValueAtTime(260, now); osc.frequency.exponentialRampToValueAtTime(90, now + 0.09);
-        gain.gain.setValueAtTime(0.14, now); gain.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
-        osc.start(now); osc.stop(now + 0.1);
+        const noise = audioCtx.createBufferSource();
+        noise.buffer = createNoiseBuffer(0.12);
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = "highpass"; filter.frequency.setValueAtTime(1200, now);
+        const g = audioCtx.createGain();
+        g.gain.setValueAtTime(0.2, now); g.gain.exponentialRampToValueAtTime(0.01, now + 0.11);
+        noise.connect(filter); filter.connect(g); g.connect(audioCtx.destination);
+        noise.start(now);
+      } else if (type === "enemy_die") {
+        // Cri de douleur quand un bandit s'écroule
+        const osc = audioCtx.createOscillator();
+        const filter = audioCtx.createBiquadFilter();
+        const gain = audioCtx.createGain();
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(310 + Math.random() * 80, now);
+        osc.frequency.exponentialRampToValueAtTime(95, now + 0.42);
+        filter.type = "bandpass"; filter.frequency.setValueAtTime(750, now); filter.Q.value = 2.5;
+        gain.gain.setValueAtTime(0.28, now); gain.gain.exponentialRampToValueAtTime(0.01, now + 0.45);
+        osc.connect(filter); filter.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(now); osc.stop(now + 0.46);
+      } else if (type === "hero_die") {
+        // Cri dramatique quand RAFIA perd une vie
+        const osc = audioCtx.createOscillator();
+        const filter = audioCtx.createBiquadFilter();
+        const gain = audioCtx.createGain();
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(220, now);
+        osc.frequency.exponentialRampToValueAtTime(75, now + 0.72);
+        filter.type = "bandpass"; filter.frequency.setValueAtTime(520, now); filter.Q.value = 2.2;
+        gain.gain.setValueAtTime(0.36, now); gain.gain.exponentialRampToValueAtTime(0.01, now + 0.75);
+        osc.connect(filter); filter.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(now); osc.stop(now + 0.76);
+      } else if (type === "revive") {
+        // Son de résurrection
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(280, now); osc.frequency.exponentialRampToValueAtTime(680, now + 0.35);
+        gain.gain.setValueAtTime(0.22, now); gain.gain.exponentialRampToValueAtTime(0.01, now + 0.4);
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(now); osc.stop(now + 0.42);
       } else {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
         osc.type = "sine"; osc.frequency.setValueAtTime(120, now); osc.frequency.exponentialRampToValueAtTime(45, now + 0.08);
         gain.gain.setValueAtTime(0.22, now); gain.gain.exponentialRampToValueAtTime(0.01, now + 0.09);
+        osc.connect(gain); gain.connect(audioCtx.destination);
         osc.start(now); osc.stop(now + 0.09);
       }
     }
@@ -324,26 +463,38 @@
     let gameActive = false;
     let maxPlayerHP = 120;
     let playerHP = 120;
+    let lives = 5;
+    let invincibleTimer = 0;
     let attackCooldown = 0;
     let playerYaw = 0;
 
-    // === SCENE ===
+    // === SCENE & RENDU ===
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 200);
+    const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 240);
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
     document.body.appendChild(renderer.domElement);
 
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x333333, 1.05));
-    const dirLight = new THREE.DirectionalLight(0xfff5e0, 1.15);
-    dirLight.position.set(18, 32, 14); dirLight.castShadow = true;
+    scene.add(new THREE.HemisphereLight(0xfff4e0, 0x262626, 0.9));
+    const dirLight = new THREE.DirectionalLight(0xffe8c2, 1.35);
+    dirLight.position.set(22, 36, 16); dirLight.castShadow = true;
+    dirLight.shadow.mapSize.set(1024, 1024);
     scene.add(dirLight);
 
+    const skyDome = new THREE.Mesh(
+      new THREE.SphereGeometry(140, 24, 16),
+      new THREE.MeshBasicMaterial({ side: THREE.BackSide })
+    );
+    scene.add(skyDome);
+
     const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(130, 130),
-      new THREE.MeshStandardMaterial({ color: 0xb58b56, roughness: 0.95 })
+      new THREE.PlaneGeometry(160, 160),
+      new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0.04 })
     );
     ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
     scene.add(ground);
@@ -354,32 +505,37 @@
     const fxGroup = new THREE.Group();
     scene.add(envGroup, enemyGroup, civGroup, fxGroup);
 
-    // === RAFIA — Guerrier noir costaud et bien bâti ===
+    // === RAFIA ===
     function createRafia() {
       const g = new THREE.Group();
-      const skin = new THREE.MeshStandardMaterial({ color: 0x3b2214, roughness: 0.65 });
-      const pants = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
-      const gold = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.4, roughness: 0.3 });
+      const skin = new THREE.MeshStandardMaterial({ color: 0x3a2013, roughness: 0.62, metalness: 0.08 });
+      const vest = new THREE.MeshStandardMaterial({ color: 0x2d3748, roughness: 0.8 });
+      const pants = new THREE.MeshStandardMaterial({ color: 0x1a202c, roughness: 0.88 });
+      const boot = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.7 });
+      const gold = new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.55, roughness: 0.35 });
 
-      const legL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.9, 0.32), pants);
-      legL.position.set(-0.22, 0.45, 0); legL.castShadow = true;
-      const legR = legL.clone(); legR.position.x = 0.22;
+      const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.12, 0.82, 10), pants);
+      legL.position.set(-0.2, 0.45, 0); legL.castShadow = true;
+      const legR = legL.clone(); legR.position.x = 0.2;
+      const bootL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.16, 0.34), boot);
+      bootL.position.set(-0.2, 0.08, -0.05);
+      const bootR = bootL.clone(); bootR.position.x = 0.2;
+      const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.34, 0.96, 10), vest);
+      torso.scale.set(1.15, 1, 0.68); torso.position.y = 1.34; torso.castShadow = true;
+      const belt = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.12, 0.48), gold);
+      belt.position.y = 0.9;
+      const armL = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.1, 0.8, 10), skin);
+      armL.position.set(-0.56, 1.36, 0); armL.castShadow = true;
+      const armR = armL.clone(); armR.position.x = 0.56;
+      const shoulderL = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 10), skin);
+      shoulderL.position.set(-0.54, 1.72, 0);
+      const shoulderR = shoulderL.clone(); shoulderR.position.x = 0.54;
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 14), skin);
+      head.position.y = 2.08; head.castShadow = true;
+      const headband = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.07, 14), gold);
+      headband.position.y = 2.15;
 
-      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.05, 0.52), skin);
-      torso.position.y = 1.4; torso.castShadow = true;
-      const belt = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.14, 0.55), gold);
-      belt.position.y = 0.95;
-
-      const armL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.88, 0.32), skin);
-      armL.position.set(-0.68, 1.38, 0); armL.castShadow = true;
-      const armR = armL.clone(); armR.position.x = 0.68;
-
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.3, 14, 14), skin);
-      head.position.y = 2.22; head.castShadow = true;
-      const headband = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.31, 0.08, 14), gold);
-      headband.position.y = 2.3;
-
-      g.add(legL, legR, torso, belt, armL, armR, head, headband);
+      g.add(legL, legR, bootL, bootR, torso, belt, armL, armR, shoulderL, shoulderR, head, headband);
       g.userData = { armR, armL };
       return g;
     }
@@ -387,24 +543,12 @@
     const rafia = createRafia();
     scene.add(rafia);
 
-    const bowMesh = new THREE.Mesh(
-      new THREE.TorusGeometry(0.28, 0.03, 8, 20, Math.PI),
-      new THREE.MeshStandardMaterial({ color: 0x8b4513 })
-    );
-    bowMesh.rotation.z = -Math.PI / 2; bowMesh.position.set(0.75, 1.4, -0.35);
-
-    const gunMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(0.11, 0.14, 0.85),
-      new THREE.MeshStandardMaterial({ color: 0x111827, metalness: 0.7 })
-    );
-    gunMesh.position.set(0.72, 1.38, -0.45);
-
-    const macheteMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(0.05, 0.14, 0.85),
-      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.9, roughness: 0.15 })
-    );
-    macheteMesh.position.set(0.72, 1.38, -0.45);
-
+    const bowMesh = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.03, 8, 20, Math.PI), new THREE.MeshStandardMaterial({ color: 0x6b3b1e, roughness: 0.7 }));
+    bowMesh.rotation.z = -Math.PI / 2; bowMesh.position.set(0.62, 1.35, -0.35);
+    const gunMesh = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 0.88), new THREE.MeshStandardMaterial({ color: 0x18181b, metalness: 0.8, roughness: 0.3 }));
+    gunMesh.position.set(0.6, 1.34, -0.45);
+    const macheteMesh = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.13, 0.88), new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.92, roughness: 0.18 }));
+    macheteMesh.position.set(0.6, 1.34, -0.45);
     rafia.add(bowMesh, gunMesh, macheteMesh);
     function showRafiaWeapon(w) {
       bowMesh.visible = w === "bow";
@@ -415,54 +559,82 @@
 
     function createCharacter(colorBody, colorHead, scale = 1, hasGun = false) {
       const g = new THREE.Group();
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.8 * scale, 1.35 * scale, 0.45 * scale), new THREE.MeshStandardMaterial({ color: colorBody }));
-      body.position.y = 0.72 * scale; body.castShadow = true;
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.28 * scale, 12, 12), new THREE.MeshStandardMaterial({ color: colorHead }));
-      head.position.y = 1.65 * scale; head.castShadow = true;
-      g.add(body, head);
+      const matBody = new THREE.MeshStandardMaterial({ color: colorBody, roughness: 0.85 });
+      const matHead = new THREE.MeshStandardMaterial({ color: colorHead, roughness: 0.65 });
+      const matLegs = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.9 });
+      const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.11 * scale, 0.1 * scale, 0.78 * scale, 8), matLegs);
+      legL.position.set(-0.16 * scale, 0.4 * scale, 0); legL.castShadow = true;
+      const legR = legL.clone(); legR.position.x = 0.16 * scale;
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.32 * scale, 0.28 * scale, 0.88 * scale, 8), matBody);
+      body.scale.set(1.1, 1, 0.68); body.position.y = 1.18 * scale; body.castShadow = true;
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.22 * scale, 12, 12), matHead);
+      head.position.y = 1.82 * scale; head.castShadow = true;
+      g.add(legL, legR, body, head);
       if (hasGun) {
-        const w = new THREE.Mesh(new THREE.BoxGeometry(0.1 * scale, 0.1 * scale, 0.65 * scale), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
-        w.position.set(0.45 * scale, 1.15 * scale, 0.3 * scale);
+        const w = new THREE.Mesh(new THREE.BoxGeometry(0.08 * scale, 0.09 * scale, 0.7 * scale), new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.7 }));
+        w.position.set(0.38 * scale, 1.18 * scale, 0.28 * scale);
         g.add(w);
       }
       return g;
     }
 
-    function buildEnvironment() {
+    function buildEnvironment(cfg) {
       envGroup.clear();
-      for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * Math.PI * 2;
-        const r = 20 + Math.random() * 8;
-        const hut = new THREE.Group();
-        const wall = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.3, 2.6, 10), new THREE.MeshStandardMaterial({ color: stageIndex >= 4 ? 0x475569 : 0xc2a378 }));
-        wall.position.y = 1.3;
-        const roof = new THREE.Mesh(new THREE.ConeGeometry(2.9, 1.9, 10), new THREE.MeshStandardMaterial({ color: stageIndex >= 4 ? 0x1e293b : 0x6b4f2a }));
-        roof.position.y = 3.2;
-        hut.add(wall, roof);
-        hut.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
-        envGroup.add(hut);
+      const wallTex = makeWallTexture(cfg.urban ? "#4b5563" : "#b5966b", cfg.urban ? "rgba(20,25,30,0.5)" : "rgba(90,65,35,0.45)", cfg.urban);
+      const wallMat = new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.9 });
+      const roofMat = new THREE.MeshStandardMaterial({ color: cfg.urban ? 0x1e293b : 0x5c4324, roughness: 0.95 });
+
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const r = 22 + (i % 2) * 8;
+        const b = new THREE.Group();
+        if (cfg.urban) {
+          const h = 4.5 + (i % 3) * 2.2;
+          const wall = new THREE.Mesh(new THREE.BoxGeometry(5.5, h, 5.5), wallMat);
+          wall.position.y = h / 2; wall.castShadow = true; wall.receiveShadow = true;
+          const roof = new THREE.Mesh(new THREE.BoxGeometry(5.8, 0.35, 5.8), roofMat);
+          roof.position.y = h + 0.15;
+          b.add(wall, roof);
+        } else {
+          const wall = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.5, 2.7, 12), wallMat);
+          wall.position.y = 1.35; wall.castShadow = true; wall.receiveShadow = true;
+          const roof = new THREE.Mesh(new THREE.ConeGeometry(3.2, 2.0, 12), roofMat);
+          roof.position.y = 3.65; roof.castShadow = true;
+          b.add(wall, roof);
+        }
+        b.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+        envGroup.add(b);
+      }
+
+      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a321f, roughness: 0.95 });
+      const leafMat = new THREE.MeshStandardMaterial({ color: cfg.urban ? 0x263829 : 0x3b5228, roughness: 0.9 });
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2 + 0.25;
+        const r = 16 + (i % 3) * 9;
+        const t = new THREE.Group();
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 3.2, 8), trunkMat);
+        trunk.position.y = 1.6; trunk.castShadow = true;
+        const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(1.45, 0), leafMat);
+        crown.scale.set(1.2, 0.65, 1.2); crown.position.y = 3.4; crown.castShadow = true;
+        t.add(trunk, crown);
+        t.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+        envGroup.add(t);
       }
     }
 
     const bloodParticles = [];
-    function spawnBlood(pos, count = 16) {
+    function spawnBlood(pos, count = 14) {
       for (let i = 0; i < count; i++) {
-        const p = new THREE.Mesh(
-          new THREE.SphereGeometry(0.08 + Math.random() * 0.08, 6, 6),
-          new THREE.MeshBasicMaterial({ color: 0xb91c1c })
-        );
+        const p = new THREE.Mesh(new THREE.SphereGeometry(0.06 + Math.random() * 0.06, 6, 6), new THREE.MeshBasicMaterial({ color: i % 3 === 0 ? 0x7f1d1d : 0xb91c1c }));
         p.position.copy(pos);
-        p.userData = { vx: (Math.random() - 0.5) * 7, vy: 1.8 + Math.random() * 4.5, vz: (Math.random() - 0.5) * 7, life: 0.65 + Math.random() * 0.5 };
+        p.userData = { vx: (Math.random() - 0.5) * 6.5, vy: 1.5 + Math.random() * 4, vz: (Math.random() - 0.5) * 6.5, life: 0.55 + Math.random() * 0.45 };
         fxGroup.add(p); bloodParticles.push(p);
       }
     }
 
     const projectiles = [];
     function spawnProjectile(origin, dir, speed, dmg, color, fromPlayer) {
-      const proj = new THREE.Mesh(
-        new THREE.BoxGeometry(fromPlayer ? 0.08 : 0.14, fromPlayer ? 0.08 : 0.14, 0.7),
-        new THREE.MeshBasicMaterial({ color })
-      );
+      const proj = new THREE.Mesh(new THREE.BoxGeometry(fromPlayer ? 0.07 : 0.11, fromPlayer ? 0.07 : 0.11, 0.72), new THREE.MeshBasicMaterial({ color }));
       proj.position.copy(origin);
       proj.lookAt(origin.clone().add(dir));
       proj.userData = { dir: dir.clone().normalize(), speed, dmg, fromPlayer, life: 2.2 };
@@ -475,13 +647,17 @@
 
     function loadStage(idx) {
       const cfg = STAGES[idx];
-      scene.background = new THREE.Color(cfg.sky);
-      scene.fog = new THREE.Fog(cfg.fog, 16, 78);
-      ground.material.color.setHex(cfg.ground);
+      skyDome.material.map = makeSkyTexture(cfg.top, cfg.mid, cfg.bot);
+      skyDome.material.needsUpdate = true;
+      scene.fog = new THREE.FogExp2(cfg.fog, 0.015);
+      ground.material.map = makeGroundTexture(cfg.g1, cfg.g2, cfg.gc, cfg.urban);
+      ground.material.needsUpdate = true;
       document.getElementById("ui-stage").textContent = cfg.name;
 
       maxPlayerHP = 120 + (upg.hp - 1) * 25;
       playerHP = maxPlayerHP;
+      lives = 5;
+      invincibleTimer = 0;
       rafia.position.set(0, 0, 14);
       playerYaw = 0;
       bossRef = null;
@@ -489,10 +665,10 @@
 
       enemyGroup.clear(); civGroup.clear(); fxGroup.clear();
       enemies = []; civs = []; bloodParticles.length = 0; projectiles.length = 0;
-      buildEnvironment();
+      buildEnvironment(cfg);
 
       for (let i = 0; i < cfg.civs; i++) {
-        const c = createCharacter(0x10b981, 0x7c4a26, 0.92, false);
+        const c = createCharacter(0x2d6a4f, 0x6b4423, 0.92, false);
         c.position.set((i - (cfg.civs - 1) / 2) * 2.5, 0, -1);
         civGroup.add(c); civs.push(c);
       }
@@ -500,7 +676,7 @@
       for (let i = 0; i < cfg.enemies; i++) {
         const isBoss = cfg.boss && i === 0;
         const canShoot = isBoss || i % 2 === 0;
-        const e = createCharacter(isBoss ? 0x450a0a : 0x7f1d1d, 0x3b2314, isBoss ? 1.55 : 1.0, canShoot);
+        const e = createCharacter(isBoss ? 0x3f0a0a : 0x5c1d1d, 0x3b2314, isBoss ? 1.48 : 1.0, canShoot);
         const angle = (i / cfg.enemies) * Math.PI * 2;
         const r = 11 + Math.random() * 7;
         e.position.set(Math.cos(angle) * r, 0, Math.sin(angle) * r - 5);
@@ -519,6 +695,7 @@
 
     function updateHUD() {
       document.getElementById("ui-hp").style.width = Math.max(0, (playerHP / maxPlayerHP) * 100) + "%";
+      document.getElementById("ui-lives").textContent = "❤️".repeat(Math.max(0, lives)) + "🖤".repeat(Math.max(0, 5 - lives));
       document.getElementById("ui-enemies").textContent = enemies.length;
       document.getElementById("ui-civs").textContent = civs.length;
       document.getElementById("ui-coins").textContent = coins;
@@ -531,7 +708,7 @@
       if (!gameActive || attackCooldown > 0) return;
       showRafiaWeapon(weapon);
       const forward = new THREE.Vector3(-Math.sin(playerYaw), 0, -Math.cos(playerYaw));
-      const muzzle = rafia.position.clone().add(new THREE.Vector3(0, 1.4, 0)).add(forward.clone().multiplyScalar(0.9));
+      const muzzle = rafia.position.clone().add(new THREE.Vector3(0, 1.38, 0)).add(forward.clone().multiplyScalar(0.85));
 
       if (weapon === "bow") {
         attackCooldown = 0.4; playSound("bow");
@@ -556,8 +733,9 @@
       if (!e) return;
       e.userData.hp -= dmg;
       playSound("hit");
-      spawnBlood(new THREE.Vector3(e.position.x, 1.35, e.position.z), e.userData.isBoss ? 22 : 14);
+      spawnBlood(new THREE.Vector3(e.position.x, 1.3, e.position.z), e.userData.isBoss ? 22 : 14);
       if (e.userData.hp <= 0) {
+        playSound("enemy_die");
         coins += e.userData.isBoss ? 150 : 15;
         saveGame();
         if (e.userData.isBoss) { bossRef = null; document.getElementById("boss-hud").style.display = "none"; }
@@ -580,16 +758,34 @@
     }
 
     function damageRafia(dmg) {
+      if (invincibleTimer > 0) return;
       playerHP -= dmg;
       playSound("hit");
-      spawnBlood(new THREE.Vector3(rafia.position.x, 1.4, rafia.position.z), 10);
+      spawnBlood(new THREE.Vector3(rafia.position.x, 1.35, rafia.position.z), 10);
       const fl = document.getElementById("damage-flash");
       fl.style.opacity = "1";
       setTimeout(() => fl.style.opacity = "0", 130);
-      updateHUD();
+
       if (playerHP <= 0) {
-        showOverlay("DÉFAITE", "RAFIA est tombé au combat. Améliore tes équipements et retente !", "RECOMMENCER");
+        playSound("hero_die");
+        lives -= 1;
+        if (lives > 0) {
+          // Résurrection automatique avec les vies restantes !
+          playerHP = maxPlayerHP;
+          invincibleTimer = 2.2;
+          const b = document.getElementById("revive-banner");
+          b.textContent = `⚡ RÉSURRECTION ! (${lives} vie${lives > 1 ? 's' : ''} restante${lives > 1 ? 's' : ''})`;
+          b.style.display = "block";
+          setTimeout(() => { playSound("revive"); }, 380);
+          setTimeout(() => { b.style.display = "none"; }, 1800);
+        } else {
+          playerHP = 0;
+          updateHUD();
+          showOverlay("DÉFAITE", "RAFIA a épuisé ses 5 vies. Améliore tes équipements et retente !", "RECOMMENCER");
+          return;
+        }
       }
+      updateHUD();
     }
 
     function showOverlay(title, text, btnText) {
@@ -642,6 +838,13 @@
 
       if (gameActive) {
         if (attackCooldown > 0) attackCooldown -= dt;
+        if (invincibleTimer > 0) {
+          invincibleTimer -= dt;
+          rafia.visible = Math.floor(invincibleTimer * 10) % 2 === 0;
+        } else {
+          rafia.visible = true;
+        }
+
         if (input.left) playerYaw += 2.3 * dt;
         if (input.right) playerYaw -= 2.3 * dt;
         rafia.rotation.y = playerYaw;
@@ -651,9 +854,9 @@
         if (input.up) rafia.position.add(forward.clone().multiplyScalar(moveSpeed));
         if (input.down) rafia.position.add(forward.clone().multiplyScalar(-moveSpeed));
 
-        const camOffset = new THREE.Vector3(Math.sin(playerYaw) * 6.2, 3.6, Math.cos(playerYaw) * 6.2);
+        const camOffset = new THREE.Vector3(Math.sin(playerYaw) * 6.0, 3.4, Math.cos(playerYaw) * 6.0);
         camera.position.copy(rafia.position).add(camOffset);
-        camera.lookAt(rafia.position.x, rafia.position.y + 1.6, rafia.position.z);
+        camera.lookAt(rafia.position.x, rafia.position.y + 1.55, rafia.position.z);
 
         for (let i = projectiles.length - 1; i >= 0; i--) {
           const p = projectiles[i];
@@ -685,6 +888,7 @@
           if (e.userData.cd <= 0) {
             if (e.userData.canShoot && dist < 24) {
               e.userData.cd = e.userData.isBoss ? 1.15 : 2.1;
+              playSound("gun");
               spawnProjectile(new THREE.Vector3(e.position.x, 1.25, e.position.z), toRafia, 22, e.userData.isBoss ? 14 : 9, 0xef4444, false);
             } else if (dist <= 2.6) {
               e.userData.cd = 1.1; damageRafia(e.userData.isBoss ? 18 : 11);
@@ -733,21 +937,9 @@
     id="pwa-install-btn"
     type="button"
     style="
-      display: none;
-      position: fixed;
-      top: 10px;
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 999;
-      background: linear-gradient(135deg, #f59e0b, #fbbf24);
-      color: #0f172a;
-      border: none;
-      border-radius: 999px;
-      padding: 8px 16px;
-      font-size: 12px;
-      font-weight: 800;
-      box-shadow: 0 4px 14px rgba(245, 158, 11, 0.4);
-      cursor: pointer;
+      display: none; position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 999;
+      background: linear-gradient(135deg, #f59e0b, #fbbf24); color: #0f172a; border: none; border-radius: 999px;
+      padding: 8px 16px; font-size: 12px; font-weight: 800; box-shadow: 0 4px 14px rgba(245, 158, 11, 0.4); cursor: pointer;
     "
   >
     📲 Installer RAFIA 3D
@@ -756,16 +948,11 @@
   <script>
     let deferredPrompt = null;
     const installBtn = document.getElementById("pwa-install-btn");
-    const isStandalone =
-      window.matchMedia("(display-mode: standalone)").matches ||
-      window.navigator.standalone === true;
-
+    const isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
     window.addEventListener("beforeinstallprompt", (e) => {
-      e.preventDefault();
-      deferredPrompt = e;
+      e.preventDefault(); deferredPrompt = e;
       if (!isStandalone) installBtn.style.display = "inline-flex";
     });
-
     installBtn.addEventListener("click", async () => {
       if (deferredPrompt) {
         deferredPrompt.prompt();
@@ -776,11 +963,7 @@
         alert("Sur Chrome Android : menu ⋮ → Installer l'application.\nSur iPhone Safari : Partager → Sur l'écran d'accueil.");
       }
     });
-
-    window.addEventListener("appinstalled", () => {
-      installBtn.style.display = "none";
-      deferredPrompt = null;
-    });
+    window.addEventListener("appinstalled", () => { installBtn.style.display = "none"; deferredPrompt = null; });
   </script>
 </body>
 </html>
