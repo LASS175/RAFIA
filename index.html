@@ -1,0 +1,786 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>RAFIA 3D — Mission Libération</title>
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#070d1a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="RAFIA 3D" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+    body { overflow: hidden; background: #070d1a; font-family: system-ui, -apple-system, sans-serif; color: #fff; touch-action: none; }
+    canvas { display: block; width: 100vw; height: 100vh; }
+
+    /* HUD */
+    #hud {
+      position: fixed; top: 10px; left: 10px; right: 10px;
+      display: flex; justify-content: space-between; align-items: flex-start;
+      pointer-events: none; z-index: 10; gap: 8px;
+    }
+    .hud-box {
+      background: rgba(7, 13, 26, 0.84);
+      border: 1px solid rgba(255,255,255,0.16);
+      border-radius: 12px; padding: 8px 12px;
+      backdrop-filter: blur(6px);
+      font-size: 12px; line-height: 1.4;
+    }
+    .hp-bar { width: 130px; height: 9px; background: #334155; border-radius: 99px; overflow: hidden; margin-top: 4px; }
+    .hp-fill { height: 100%; background: linear-gradient(90deg, #ef4444, #22c55e); width: 100%; transition: width 0.12s; }
+    .stage-title { font-weight: 900; color: #fbbf24; font-size: 12px; letter-spacing: 0.2px; }
+
+    /* Barre de Boss */
+    #boss-hud {
+      position: fixed; top: 82px; left: 50%; transform: translateX(-50%);
+      width: min(320px, 85vw); text-align: center;
+      background: rgba(69, 10, 10, 0.9);
+      border: 1px solid rgba(248, 113, 113, 0.65);
+      border-radius: 10px; padding: 6px 10px;
+      display: none; z-index: 10; pointer-events: none;
+    }
+    #boss-hud .b-title { font-size: 11px; font-weight: 900; color: #fca5a5; letter-spacing: 0.4px; }
+    #boss-bar { width: 100%; height: 9px; background: #1f2937; border-radius: 99px; overflow: hidden; margin-top: 4px; }
+    #boss-fill { width: 100%; height: 100%; background: linear-gradient(90deg, #991b1b, #f97316); transition: width 0.1s; }
+
+    /* Viseur */
+    #crosshair {
+      position: fixed; top: 44%; left: 50%; transform: translate(-50%, -50%);
+      width: 18px; height: 18px; pointer-events: none; z-index: 9;
+    }
+    #crosshair::before, #crosshair::after {
+      content: ""; position: absolute; background: rgba(251, 191, 36, 0.88);
+    }
+    #crosshair::before { top: 8px; left: 0; width: 18px; height: 2px; }
+    #crosshair::after { left: 8px; top: 0; width: 2px; height: 18px; }
+
+    /* Flash de dégâts */
+    #damage-flash {
+      position: fixed; inset: 0; background: rgba(220, 38, 38, 0.44);
+      pointer-events: none; opacity: 0; transition: opacity 0.12s; z-index: 8;
+    }
+
+    /* Contrôles mobiles */
+    #controls {
+      position: fixed; bottom: 16px; left: 12px; right: 12px;
+      display: flex; justify-content: space-between; align-items: flex-end;
+      pointer-events: none; z-index: 15;
+    }
+    .dpad {
+      display: grid; grid-template-columns: repeat(3, 46px); grid-template-rows: repeat(3, 46px);
+      gap: 4px; pointer-events: auto;
+    }
+    .ctrl-btn {
+      background: rgba(15, 23, 42, 0.82);
+      border: 1px solid rgba(255,255,255,0.22);
+      color: #fff; border-radius: 12px; font-size: 18px; font-weight: 700;
+      display: flex; align-items: center; justify-content: center;
+      touch-action: none;
+    }
+    .ctrl-btn:active { background: rgba(245, 158, 11, 0.6); }
+
+    /* 3 touches d'armes dédiées */
+    .action-pad { display: flex; gap: 8px; align-items: flex-end; pointer-events: auto; }
+    .atk-btn {
+      width: 66px; height: 66px; border-radius: 18px;
+      border: 2px solid rgba(255,255,255,0.35);
+      color: #fff; font-size: 10px; font-weight: 900;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+      box-shadow: 0 6px 18px rgba(0,0,0,0.45);
+      cursor: pointer; touch-action: none;
+    }
+    .atk-btn span.ico { font-size: 22px; line-height: 1; }
+    .atk-btn:active { transform: scale(0.92); }
+    #atk-bow { background: linear-gradient(135deg, #1d4ed8, #38bdf8); }
+    #atk-gun { background: linear-gradient(135deg, #b91c1c, #f97316); width: 72px; height: 72px; }
+    #atk-machete { background: linear-gradient(135deg, #334155, #64748b); }
+
+    /* Écran titre / missions / boutique */
+    #overlay {
+      position: fixed; inset: 0; background: rgba(7, 13, 26, 0.95);
+      display: flex; flex-direction: column; justify-content: center; align-items: center;
+      text-align: center; padding: 18px; z-index: 30; overflow-y: auto;
+    }
+    #overlay h1 { font-size: 26px; color: #fbbf24; margin-bottom: 6px; letter-spacing: 0.5px; }
+    #overlay p { font-size: 13px; color: #cbd5e1; max-width: 420px; line-height: 1.45; margin-bottom: 12px; }
+    .panel {
+      width: 100%; max-width: 440px;
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 14px; padding: 12px; margin-bottom: 12px;
+    }
+    .panel-title { font-size: 12px; font-weight: 800; color: #fbbf24; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px; }
+    .mission-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+    .m-btn {
+      background: #1e293b; border: 1px solid rgba(255,255,255,0.16);
+      color: #f8fafc; border-radius: 9px; padding: 8px 4px;
+      font-size: 11px; font-weight: 800; cursor: pointer;
+    }
+    .m-btn.active { border-color: #f59e0b; background: rgba(245, 158, 11, 0.25); color: #fbbf24; }
+    .m-btn.boss { border-color: #ef4444; color: #fca5a5; }
+    .shop-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .shop-btn {
+      background: #1e293b; border: 1px solid rgba(255,255,255,0.15);
+      color: #fff; border-radius: 9px; padding: 8px;
+      font-size: 11px; font-weight: 700; cursor: pointer; text-align: left;
+    }
+    .shop-btn span { display: block; color: #fbbf24; font-size: 10px; margin-top: 2px; }
+
+    /* Emplacement pub Adsterra */
+    .ad-slot {
+      width: 100%;
+      max-width: 440px;
+      min-height: 60px;
+      margin: 4px auto 12px;
+      padding: 6px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px dashed rgba(255, 255, 255, 0.14);
+      border-radius: 12px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      overflow: hidden;
+    }
+
+    #btn-start {
+      background: linear-gradient(135deg, #f59e0b, #fbbf24);
+      color: #0f172a; border: none; border-radius: 999px;
+      padding: 13px 34px; font-size: 15px; font-weight: 900;
+      cursor: pointer; box-shadow: 0 8px 24px rgba(245, 158, 11, 0.42);
+    }
+  </style>
+</head>
+<body>
+
+  <div id="damage-flash"></div>
+  <div id="crosshair"></div>
+
+  <div id="hud">
+    <div class="hud-box">
+      <div class="stage-title" id="ui-stage">MISSION 1 — Village de Savane</div>
+      <div>💪 RAFIA — Santé</div>
+      <div class="hp-bar"><div class="hp-fill" id="ui-hp"></div></div>
+    </div>
+    <div class="hud-box" style="text-align:right;">
+      <div>🎯 Bandits : <strong id="ui-enemies" style="color:#f87171;">0</strong></div>
+      <div>👥 Civils : <strong id="ui-civs" style="color:#34d399;">0</strong></div>
+      <div>💰 Pièces : <strong id="ui-coins" style="color:#fbbf24;">0</strong></div>
+    </div>
+  </div>
+
+  <div id="boss-hud">
+    <div class="b-title">💀 CHEF DES GANGSTERS DE LA CITÉ</div>
+    <div id="boss-bar"><div id="boss-fill"></div></div>
+  </div>
+
+  <div id="controls">
+    <div class="dpad">
+      <div></div>
+      <button class="ctrl-btn" data-key="up">▲</button>
+      <div></div>
+      <button class="ctrl-btn" data-key="left">◀</button>
+      <button class="ctrl-btn" data-key="down">▼</button>
+      <button class="ctrl-btn" data-key="right">▶</button>
+      <div></div>
+      <div></div>
+      <div></div>
+    </div>
+
+    <div class="action-pad">
+      <button class="atk-btn" id="atk-bow" onpointerdown="triggerAttack('bow')">
+        <span class="ico">🏹</span>
+        <span>ARC</span>
+      </button>
+      <button class="atk-btn" id="atk-gun" onpointerdown="triggerAttack('gun')">
+        <span class="ico">🔫</span>
+        <span>FUSIL</span>
+      </button>
+      <button class="atk-btn" id="atk-machete" onpointerdown="triggerAttack('machete')">
+        <span class="ico">🔪</span>
+        <span>MACHETTE</span>
+      </button>
+    </div>
+  </div>
+
+  <div id="overlay">
+    <h1>⚔️ RAFIA 3D</h1>
+    <p id="ov-desc">
+      Choisis ta mission, améliore tes armes avec tes pièces, et libère les civils jusqu'au <strong>Chef des Gangsters de la Cité</strong>.
+    </p>
+
+    <div class="panel">
+      <div class="panel-title">🗺️ Sélection de mission (8 stages)</div>
+      <div class="mission-grid" id="mission-grid"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">🛠️ Boutique de RAFIA — 💰 <span id="shop-coins">0</span> pièces</div>
+      <div class="shop-grid">
+        <button class="shop-btn" onclick="buyUpgrade('bow')">🏹 Arc Niv.<strong id="lv-bow">1</strong><span id="cost-bow">40 pièces (+12 dégâts)</span></button>
+        <button class="shop-btn" onclick="buyUpgrade('gun')">🔫 Fusil Niv.<strong id="lv-gun">1</strong><span id="cost-gun">60 pièces (+16 dégâts)</span></button>
+        <button class="shop-btn" onclick="buyUpgrade('machete')">🔪 Machette Niv.<strong id="lv-machete">1</strong><span id="cost-machete">50 pièces (+18 dégâts)</span></button>
+        <button class="shop-btn" onclick="buyUpgrade('hp')">❤️ Santé Niv.<strong id="lv-hp">1</strong><span id="cost-hp">45 pièces (+25 PV max)</span></button>
+      </div>
+    </div>
+
+    <!-- PUB ADSTERRA ENTRE LES MISSIONS (Native Banner) -->
+    <div class="ad-slot" id="adsterra-mission-end">
+      <div id="container-b3af32ab987d483544ae36f45ba5cf3c"></div>
+    </div>
+
+    <button id="btn-start">LANCER LA MISSION</button>
+  </div>
+
+  <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
+  <script>
+    // === SAUVEGARDE (pièces & améliorations) ===
+    const saved = JSON.parse(localStorage.getItem("rafia3d_save") || "{}");
+    let coins = saved.coins || 0;
+    const upg = saved.upg || { bow: 1, gun: 1, machete: 1, hp: 1 };
+    function saveGame() {
+      localStorage.setItem("rafia3d_save", JSON.stringify({ coins, upg }));
+      updateShopUI();
+    }
+    function getCost(key) {
+      const base = { bow: 40, gun: 60, machete: 50, hp: 45 };
+      return Math.round(base[key] * (1 + (upg[key] - 1) * 0.65));
+    }
+    function buyUpgrade(key) {
+      const cost = getCost(key);
+      if (coins < cost) return;
+      coins -= cost;
+      upg[key] += 1;
+      saveGame();
+      updateHUD();
+    }
+    function updateShopUI() {
+      document.getElementById("shop-coins").textContent = coins;
+      document.getElementById("lv-bow").textContent = upg.bow;
+      document.getElementById("lv-gun").textContent = upg.gun;
+      document.getElementById("lv-machete").textContent = upg.machete;
+      document.getElementById("lv-hp").textContent = upg.hp;
+      document.getElementById("cost-bow").textContent = getCost("bow") + " pièces (+12 dégâts)";
+      document.getElementById("cost-gun").textContent = getCost("gun") + " pièces (+16 dégâts)";
+      document.getElementById("cost-machete").textContent = getCost("machete") + " pièces (+18 dégâts)";
+      document.getElementById("cost-hp").textContent = getCost("hp") + " pièces (+25 PV max)";
+    }
+
+    // === CAMPAGNE : 8 MISSIONS ===
+    const STAGES = [
+      { name: "MISSION 1 — Village de Savane", short: "1. Savane", sky: 0x87b8e8, fog: 0x87b8e8, ground: 0xb58b56, enemies: 4, civs: 2, boss: false, hpScale: 1.0, spdScale: 1.0 },
+      { name: "MISSION 2 — Vallée au Crépuscule", short: "2. Vallée", sky: 0xc26d42, fog: 0xa14f32, ground: 0x6e4f35, enemies: 6, civs: 3, boss: false, hpScale: 1.1, spdScale: 1.08 },
+      { name: "MISSION 3 — Marché Abandonné", short: "3. Marché", sky: 0xd99b52, fog: 0xb87b39, ground: 0x8c6d46, enemies: 7, civs: 3, boss: false, hpScale: 1.2, spdScale: 1.12 },
+      { name: "MISSION 4 — Pont de la Rivière", short: "4. Pont", sky: 0x64748b, fog: 0x475569, ground: 0x3b4958, enemies: 8, civs: 3, boss: false, hpScale: 1.3, spdScale: 1.18 },
+      { name: "MISSION 5 — Carrefour de la Cité", short: "5. Cité", sky: 0x334155, fog: 0x334155, ground: 0x3f4756, enemies: 9, civs: 4, boss: false, hpScale: 1.4, spdScale: 1.22 },
+      { name: "MISSION 6 — Entrepôt Nocturne", short: "6. Entrepôt", sky: 0x1e293b, fog: 0x0f172a, ground: 0x262f3d, enemies: 10, civs: 4, boss: false, hpScale: 1.5, spdScale: 1.28 },
+      { name: "MISSION 7 — Quartier Général", short: "7. QG", sky: 0x3b1212, fog: 0x240b0b, ground: 0x292020, enemies: 11, civs: 5, boss: false, hpScale: 1.65, spdScale: 1.32 },
+      { name: "FINAL — Chef des Gangsters", short: "8. BOSS", sky: 0x0f172a, fog: 0x090d16, ground: 0x1a1f2c, enemies: 7, civs: 5, boss: true, hpScale: 1.8, spdScale: 1.35 }
+    ];
+
+    let stageIndex = 0;
+    function renderMissionGrid() {
+      const grid = document.getElementById("mission-grid");
+      grid.innerHTML = STAGES.map((s, i) => `
+        <button class="m-btn ${i === stageIndex ? 'active' : ''} ${s.boss ? 'boss' : ''}" onclick="selectStage(${i})">
+          ${s.short}
+        </button>
+      `).join("");
+    }
+    function selectStage(i) {
+      stageIndex = i;
+      renderMissionGrid();
+    }
+    renderMissionGrid();
+    updateShopUI();
+
+    // === SONS RÉALISTES ===
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    function playSound(type) {
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      if (type === "gun") {
+        osc.type = "sawtooth"; osc.frequency.setValueAtTime(160, now); osc.frequency.exponentialRampToValueAtTime(35, now + 0.14);
+        gain.gain.setValueAtTime(0.28, now); gain.gain.exponentialRampToValueAtTime(0.01, now + 0.16);
+        osc.start(now); osc.stop(now + 0.16);
+      } else if (type === "bow") {
+        osc.type = "triangle"; osc.frequency.setValueAtTime(420, now); osc.frequency.exponentialRampToValueAtTime(110, now + 0.12);
+        gain.gain.setValueAtTime(0.18, now); gain.gain.exponentialRampToValueAtTime(0.01, now + 0.13);
+        osc.start(now); osc.stop(now + 0.13);
+      } else if (type === "machete") {
+        osc.type = "square"; osc.frequency.setValueAtTime(260, now); osc.frequency.exponentialRampToValueAtTime(90, now + 0.09);
+        gain.gain.setValueAtTime(0.14, now); gain.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+        osc.start(now); osc.stop(now + 0.1);
+      } else {
+        osc.type = "sine"; osc.frequency.setValueAtTime(120, now); osc.frequency.exponentialRampToValueAtTime(45, now + 0.08);
+        gain.gain.setValueAtTime(0.22, now); gain.gain.exponentialRampToValueAtTime(0.01, now + 0.09);
+        osc.start(now); osc.stop(now + 0.09);
+      }
+    }
+
+    // === VARIABLES DE JEU ===
+    let gameActive = false;
+    let maxPlayerHP = 120;
+    let playerHP = 120;
+    let attackCooldown = 0;
+    let playerYaw = 0;
+
+    // === SCENE ===
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 200);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    document.body.appendChild(renderer.domElement);
+
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x333333, 1.05));
+    const dirLight = new THREE.DirectionalLight(0xfff5e0, 1.15);
+    dirLight.position.set(18, 32, 14); dirLight.castShadow = true;
+    scene.add(dirLight);
+
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(130, 130),
+      new THREE.MeshStandardMaterial({ color: 0xb58b56, roughness: 0.95 })
+    );
+    ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
+    scene.add(ground);
+
+    const envGroup = new THREE.Group();
+    const enemyGroup = new THREE.Group();
+    const civGroup = new THREE.Group();
+    const fxGroup = new THREE.Group();
+    scene.add(envGroup, enemyGroup, civGroup, fxGroup);
+
+    // === RAFIA — Guerrier noir costaud et bien bâti ===
+    function createRafia() {
+      const g = new THREE.Group();
+      const skin = new THREE.MeshStandardMaterial({ color: 0x3b2214, roughness: 0.65 });
+      const pants = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
+      const gold = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.4, roughness: 0.3 });
+
+      const legL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.9, 0.32), pants);
+      legL.position.set(-0.22, 0.45, 0); legL.castShadow = true;
+      const legR = legL.clone(); legR.position.x = 0.22;
+
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.05, 0.52), skin);
+      torso.position.y = 1.4; torso.castShadow = true;
+      const belt = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.14, 0.55), gold);
+      belt.position.y = 0.95;
+
+      const armL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.88, 0.32), skin);
+      armL.position.set(-0.68, 1.38, 0); armL.castShadow = true;
+      const armR = armL.clone(); armR.position.x = 0.68;
+
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.3, 14, 14), skin);
+      head.position.y = 2.22; head.castShadow = true;
+      const headband = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.31, 0.08, 14), gold);
+      headband.position.y = 2.3;
+
+      g.add(legL, legR, torso, belt, armL, armR, head, headband);
+      g.userData = { armR, armL };
+      return g;
+    }
+
+    const rafia = createRafia();
+    scene.add(rafia);
+
+    const bowMesh = new THREE.Mesh(
+      new THREE.TorusGeometry(0.28, 0.03, 8, 20, Math.PI),
+      new THREE.MeshStandardMaterial({ color: 0x8b4513 })
+    );
+    bowMesh.rotation.z = -Math.PI / 2; bowMesh.position.set(0.75, 1.4, -0.35);
+
+    const gunMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.11, 0.14, 0.85),
+      new THREE.MeshStandardMaterial({ color: 0x111827, metalness: 0.7 })
+    );
+    gunMesh.position.set(0.72, 1.38, -0.45);
+
+    const macheteMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.05, 0.14, 0.85),
+      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.9, roughness: 0.15 })
+    );
+    macheteMesh.position.set(0.72, 1.38, -0.45);
+
+    rafia.add(bowMesh, gunMesh, macheteMesh);
+    function showRafiaWeapon(w) {
+      bowMesh.visible = w === "bow";
+      gunMesh.visible = w === "gun";
+      macheteMesh.visible = w === "machete";
+    }
+    showRafiaWeapon("gun");
+
+    function createCharacter(colorBody, colorHead, scale = 1, hasGun = false) {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.8 * scale, 1.35 * scale, 0.45 * scale), new THREE.MeshStandardMaterial({ color: colorBody }));
+      body.position.y = 0.72 * scale; body.castShadow = true;
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.28 * scale, 12, 12), new THREE.MeshStandardMaterial({ color: colorHead }));
+      head.position.y = 1.65 * scale; head.castShadow = true;
+      g.add(body, head);
+      if (hasGun) {
+        const w = new THREE.Mesh(new THREE.BoxGeometry(0.1 * scale, 0.1 * scale, 0.65 * scale), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
+        w.position.set(0.45 * scale, 1.15 * scale, 0.3 * scale);
+        g.add(w);
+      }
+      return g;
+    }
+
+    function buildEnvironment() {
+      envGroup.clear();
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const r = 20 + Math.random() * 8;
+        const hut = new THREE.Group();
+        const wall = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.3, 2.6, 10), new THREE.MeshStandardMaterial({ color: stageIndex >= 4 ? 0x475569 : 0xc2a378 }));
+        wall.position.y = 1.3;
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(2.9, 1.9, 10), new THREE.MeshStandardMaterial({ color: stageIndex >= 4 ? 0x1e293b : 0x6b4f2a }));
+        roof.position.y = 3.2;
+        hut.add(wall, roof);
+        hut.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+        envGroup.add(hut);
+      }
+    }
+
+    const bloodParticles = [];
+    function spawnBlood(pos, count = 16) {
+      for (let i = 0; i < count; i++) {
+        const p = new THREE.Mesh(
+          new THREE.SphereGeometry(0.08 + Math.random() * 0.08, 6, 6),
+          new THREE.MeshBasicMaterial({ color: 0xb91c1c })
+        );
+        p.position.copy(pos);
+        p.userData = { vx: (Math.random() - 0.5) * 7, vy: 1.8 + Math.random() * 4.5, vz: (Math.random() - 0.5) * 7, life: 0.65 + Math.random() * 0.5 };
+        fxGroup.add(p); bloodParticles.push(p);
+      }
+    }
+
+    const projectiles = [];
+    function spawnProjectile(origin, dir, speed, dmg, color, fromPlayer) {
+      const proj = new THREE.Mesh(
+        new THREE.BoxGeometry(fromPlayer ? 0.08 : 0.14, fromPlayer ? 0.08 : 0.14, 0.7),
+        new THREE.MeshBasicMaterial({ color })
+      );
+      proj.position.copy(origin);
+      proj.lookAt(origin.clone().add(dir));
+      proj.userData = { dir: dir.clone().normalize(), speed, dmg, fromPlayer, life: 2.2 };
+      fxGroup.add(proj); projectiles.push(proj);
+    }
+
+    let enemies = [];
+    let civs = [];
+    let bossRef = null;
+
+    function loadStage(idx) {
+      const cfg = STAGES[idx];
+      scene.background = new THREE.Color(cfg.sky);
+      scene.fog = new THREE.Fog(cfg.fog, 16, 78);
+      ground.material.color.setHex(cfg.ground);
+      document.getElementById("ui-stage").textContent = cfg.name;
+
+      maxPlayerHP = 120 + (upg.hp - 1) * 25;
+      playerHP = maxPlayerHP;
+      rafia.position.set(0, 0, 14);
+      playerYaw = 0;
+      bossRef = null;
+      document.getElementById("boss-hud").style.display = "none";
+
+      enemyGroup.clear(); civGroup.clear(); fxGroup.clear();
+      enemies = []; civs = []; bloodParticles.length = 0; projectiles.length = 0;
+      buildEnvironment();
+
+      for (let i = 0; i < cfg.civs; i++) {
+        const c = createCharacter(0x10b981, 0x7c4a26, 0.92, false);
+        c.position.set((i - (cfg.civs - 1) / 2) * 2.5, 0, -1);
+        civGroup.add(c); civs.push(c);
+      }
+
+      for (let i = 0; i < cfg.enemies; i++) {
+        const isBoss = cfg.boss && i === 0;
+        const canShoot = isBoss || i % 2 === 0;
+        const e = createCharacter(isBoss ? 0x450a0a : 0x7f1d1d, 0x3b2314, isBoss ? 1.55 : 1.0, canShoot);
+        const angle = (i / cfg.enemies) * Math.PI * 2;
+        const r = 11 + Math.random() * 7;
+        e.position.set(Math.cos(angle) * r, 0, Math.sin(angle) * r - 5);
+        const hp = isBoss ? 400 : Math.round((55 + idx * 12) * (cfg.hpScale || 1));
+        e.userData = {
+          hp, maxHp: hp,
+          speed: (isBoss ? 2.2 : 1.7) * (cfg.spdScale || 1),
+          cd: Math.max(0.65, 1.4 - idx * 0.08) + Math.random() * 0.4,
+          canShoot, isBoss
+        };
+        enemyGroup.add(e); enemies.push(e);
+        if (isBoss) { bossRef = e; document.getElementById("boss-hud").style.display = "block"; }
+      }
+      updateHUD();
+    }
+
+    function updateHUD() {
+      document.getElementById("ui-hp").style.width = Math.max(0, (playerHP / maxPlayerHP) * 100) + "%";
+      document.getElementById("ui-enemies").textContent = enemies.length;
+      document.getElementById("ui-civs").textContent = civs.length;
+      document.getElementById("ui-coins").textContent = coins;
+      if (bossRef) {
+        document.getElementById("boss-fill").style.width = Math.max(0, (bossRef.userData.hp / bossRef.userData.maxHp) * 100) + "%";
+      }
+    }
+
+    function triggerAttack(weapon) {
+      if (!gameActive || attackCooldown > 0) return;
+      showRafiaWeapon(weapon);
+      const forward = new THREE.Vector3(-Math.sin(playerYaw), 0, -Math.cos(playerYaw));
+      const muzzle = rafia.position.clone().add(new THREE.Vector3(0, 1.4, 0)).add(forward.clone().multiplyScalar(0.9));
+
+      if (weapon === "bow") {
+        attackCooldown = 0.4; playSound("bow");
+        spawnProjectile(muzzle, forward, 34, 38 + (upg.bow - 1) * 12, 0xfbbf24, true);
+      } else if (weapon === "gun") {
+        attackCooldown = 0.34; playSound("gun");
+        spawnProjectile(muzzle, forward, 58, 58 + (upg.gun - 1) * 16, 0xf97316, true);
+      } else if (weapon === "machete") {
+        attackCooldown = 0.28; playSound("machete");
+        rafia.userData.armR.rotation.x = -1.2;
+        setTimeout(() => { rafia.userData.armR.rotation.x = 0; }, 130);
+        for (let i = enemies.length - 1; i >= 0; i--) {
+          if (enemies[i].position.distanceTo(rafia.position) < 4.5) {
+            damageEnemy(i, 62 + (upg.machete - 1) * 18);
+          }
+        }
+      }
+    }
+
+    function damageEnemy(i, dmg) {
+      const e = enemies[i];
+      if (!e) return;
+      e.userData.hp -= dmg;
+      playSound("hit");
+      spawnBlood(new THREE.Vector3(e.position.x, 1.35, e.position.z), e.userData.isBoss ? 22 : 14);
+      if (e.userData.hp <= 0) {
+        coins += e.userData.isBoss ? 150 : 15;
+        saveGame();
+        if (e.userData.isBoss) { bossRef = null; document.getElementById("boss-hud").style.display = "none"; }
+        enemyGroup.remove(e); enemies.splice(i, 1);
+        updateHUD();
+        if (enemies.length === 0) {
+          if (stageIndex + 1 < STAGES.length) {
+            stageIndex++;
+            renderMissionGrid();
+            showOverlay("VICTOIRE !", "Les civils sont sauvés ! Améliore tes armes avant la mission suivante.", "MISSION SUIVANTE");
+          } else {
+            stageIndex = 0;
+            renderMissionGrid();
+            showOverlay("🏆 CITÉ LIBÉRÉE !", "RAFIA a terrassé le Chef des Gangsters et sauvé tous les villages.", "REJOUER");
+          }
+        }
+      } else {
+        updateHUD();
+      }
+    }
+
+    function damageRafia(dmg) {
+      playerHP -= dmg;
+      playSound("hit");
+      spawnBlood(new THREE.Vector3(rafia.position.x, 1.4, rafia.position.z), 10);
+      const fl = document.getElementById("damage-flash");
+      fl.style.opacity = "1";
+      setTimeout(() => fl.style.opacity = "0", 130);
+      updateHUD();
+      if (playerHP <= 0) {
+        showOverlay("DÉFAITE", "RAFIA est tombé au combat. Améliore tes équipements et retente !", "RECOMMENCER");
+      }
+    }
+
+    function showOverlay(title, text, btnText) {
+      gameActive = false;
+      updateShopUI();
+      const ov = document.getElementById("overlay");
+      ov.querySelector("h1").textContent = title;
+      document.getElementById("ov-desc").textContent = text;
+      document.getElementById("btn-start").textContent = btnText;
+      ov.style.display = "flex";
+    }
+
+    const input = { up: false, down: false, left: false, right: false };
+    document.querySelectorAll("[data-key]").forEach(btn => {
+      const k = btn.dataset.key;
+      btn.addEventListener("touchstart", e => { e.preventDefault(); input[k] = true; });
+      btn.addEventListener("touchend", e => { e.preventDefault(); input[k] = false; });
+      btn.addEventListener("mousedown", () => input[k] = true);
+      btn.addEventListener("mouseup", () => input[k] = false);
+      btn.addEventListener("mouseleave", () => input[k] = false);
+    });
+
+    window.addEventListener("keydown", e => {
+      if (e.key === "ArrowUp" || e.key === "z" || e.key === "w") input.up = true;
+      if (e.key === "ArrowDown" || e.key === "s") input.down = true;
+      if (e.key === "ArrowLeft" || e.key === "q" || e.key === "a") input.left = true;
+      if (e.key === "ArrowRight" || e.key === "d") input.right = true;
+      if (e.key === "1") triggerAttack("bow");
+      if (e.key === "2") triggerAttack("gun");
+      if (e.key === "3") triggerAttack("machete");
+    });
+    window.addEventListener("keyup", e => {
+      if (e.key === "ArrowUp" || e.key === "z" || e.key === "w") input.up = false;
+      if (e.key === "ArrowDown" || e.key === "s") input.down = false;
+      if (e.key === "ArrowLeft" || e.key === "q" || e.key === "a") input.left = false;
+      if (e.key === "ArrowRight" || e.key === "d") input.right = false;
+    });
+
+    document.getElementById("btn-start").addEventListener("click", () => {
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      document.getElementById("overlay").style.display = "none";
+      gameActive = true;
+      loadStage(stageIndex);
+    });
+
+    const clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+
+      if (gameActive) {
+        if (attackCooldown > 0) attackCooldown -= dt;
+        if (input.left) playerYaw += 2.3 * dt;
+        if (input.right) playerYaw -= 2.3 * dt;
+        rafia.rotation.y = playerYaw;
+
+        const moveSpeed = 8.0 * dt;
+        const forward = new THREE.Vector3(-Math.sin(playerYaw), 0, -Math.cos(playerYaw));
+        if (input.up) rafia.position.add(forward.clone().multiplyScalar(moveSpeed));
+        if (input.down) rafia.position.add(forward.clone().multiplyScalar(-moveSpeed));
+
+        const camOffset = new THREE.Vector3(Math.sin(playerYaw) * 6.2, 3.6, Math.cos(playerYaw) * 6.2);
+        camera.position.copy(rafia.position).add(camOffset);
+        camera.lookAt(rafia.position.x, rafia.position.y + 1.6, rafia.position.z);
+
+        for (let i = projectiles.length - 1; i >= 0; i--) {
+          const p = projectiles[i];
+          p.position.add(p.userData.dir.clone().multiplyScalar(p.userData.speed * dt));
+          p.userData.life -= dt;
+          let hit = false;
+          if (p.userData.fromPlayer) {
+            for (let j = enemies.length - 1; j >= 0; j--) {
+              const e = enemies[j];
+              if (p.position.distanceTo(new THREE.Vector3(e.position.x, 1.2, e.position.z)) < (e.userData.isBoss ? 1.6 : 1.15)) {
+                damageEnemy(j, p.userData.dmg); hit = true; break;
+              }
+            }
+          } else {
+            if (p.position.distanceTo(new THREE.Vector3(rafia.position.x, 1.3, rafia.position.z)) < 1.05) {
+              damageRafia(p.userData.dmg); hit = true;
+            }
+          }
+          if (hit || p.userData.life <= 0) { fxGroup.remove(p); projectiles.splice(i, 1); }
+        }
+
+        for (const e of enemies) {
+          const toRafia = new THREE.Vector3(rafia.position.x - e.position.x, 0, rafia.position.z - e.position.z);
+          const dist = toRafia.length();
+          e.lookAt(rafia.position.x, 0, rafia.position.z);
+          toRafia.normalize();
+          if (dist > (e.userData.canShoot ? 7.5 : 2.3)) e.position.add(toRafia.multiplyScalar(e.userData.speed * dt));
+          e.userData.cd -= dt;
+          if (e.userData.cd <= 0) {
+            if (e.userData.canShoot && dist < 24) {
+              e.userData.cd = e.userData.isBoss ? 1.15 : 2.1;
+              spawnProjectile(new THREE.Vector3(e.position.x, 1.25, e.position.z), toRafia, 22, e.userData.isBoss ? 14 : 9, 0xef4444, false);
+            } else if (dist <= 2.6) {
+              e.userData.cd = 1.1; damageRafia(e.userData.isBoss ? 18 : 11);
+            }
+          }
+        }
+
+        for (let i = bloodParticles.length - 1; i >= 0; i--) {
+          const b = bloodParticles[i];
+          b.userData.vy -= 13 * dt;
+          b.position.x += b.userData.vx * dt; b.position.y += b.userData.vy * dt; b.position.z += b.userData.vz * dt;
+          if (b.position.y < 0.05) { b.position.y = 0.05; b.userData.vx = 0; b.userData.vz = 0; }
+          b.userData.life -= dt;
+          if (b.userData.life <= 0) { fxGroup.remove(b); bloodParticles.splice(i, 1); }
+        }
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener("resize", () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    animate();
+  </script>
+
+  <!-- ADSTERRA NATIVE BANNER (Fin de mission) -->
+  <script async fetchpriority="high" data-cfasync="false" src="https://czernik.org/21/b3af32ab987d483544ae36f45ba5cf3c"></script>
+  <!-- ADSTERRA SOCIAL BAR (Global) -->
+  <script data-cfasync="false" src="https://czernik.org/14/d003651cb8baa3c0a92c53685437183e"></script>
+
+  <!-- Enregistrement Service Worker (PWA) -->
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js");
+      });
+    }
+  </script>
+
+  <!-- Bouton d'installation PWA -->
+  <button
+    id="pwa-install-btn"
+    type="button"
+    style="
+      display: none;
+      position: fixed;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 999;
+      background: linear-gradient(135deg, #f59e0b, #fbbf24);
+      color: #0f172a;
+      border: none;
+      border-radius: 999px;
+      padding: 8px 16px;
+      font-size: 12px;
+      font-weight: 800;
+      box-shadow: 0 4px 14px rgba(245, 158, 11, 0.4);
+      cursor: pointer;
+    "
+  >
+    📲 Installer RAFIA 3D
+  </button>
+
+  <script>
+    let deferredPrompt = null;
+    const installBtn = document.getElementById("pwa-install-btn");
+    const isStandalone =
+      window.matchMedia("(display-mode: standalone)").matches ||
+      window.navigator.standalone === true;
+
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      if (!isStandalone) installBtn.style.display = "inline-flex";
+    });
+
+    installBtn.addEventListener("click", async () => {
+      if (deferredPrompt) {
+        deferredPrompt.prompt();
+        const { outcome } = await deferredPrompt.userChoice;
+        if (outcome === "accepted") installBtn.style.display = "none";
+        deferredPrompt = null;
+      } else {
+        alert("Sur Chrome Android : menu ⋮ → Installer l'application.\nSur iPhone Safari : Partager → Sur l'écran d'accueil.");
+      }
+    });
+
+    window.addEventListener("appinstalled", () => {
+      installBtn.style.display = "none";
+      deferredPrompt = null;
+    });
+  </script>
+</body>
+</html>
